@@ -1,9 +1,11 @@
 
 import joblib
 import pandas as pd
+import ast
 
 print("기능1. 영화 매출 추정")
 print("기능2. 영화 평가 수 추정")
+print("기능3. 목표 매출액에 따른 목표 평가 수 추정")
 n = input("원하는 기능의 번호를 입력하시오 : ")
 
 if n == "1":
@@ -84,3 +86,63 @@ elif n == "2":
     result = model.predict(data)[0]
 
     print(f"예상 평가 수 : {result:,.0f}개")
+
+
+elif n == "3":
+    model = joblib.load("vote_count_model.joblib")
+    features = joblib.load("vote_count_features.joblib")
+
+    target = float(input("목표 매출액을 입력하시오(달러 단위) : "))
+
+    df = pd.read_csv("movies_metadata.csv", low_memory=False)
+
+    numeric_cols = [
+        "budget", "revenue", "popularity",
+        "vote_count", "vote_average", "runtime"
+    ]
+
+    for col in numeric_cols:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    df["release_date"] = pd.to_datetime(
+        df["release_date"], errors="coerce"
+    )
+
+    df["year"] = df["release_date"].dt.year
+    df["month"] = df["release_date"].dt.month
+    df["collection"] = df["belongs_to_collection"].notna().astype(int)
+
+    df = df.dropna(subset=numeric_cols + ["year", "month"])
+
+    df = df[
+        (df["budget"] >= 1000) &
+        (df["revenue"] >= 1000) &
+        (df["popularity"] > 0) &
+        (df["vote_count"] > 0) &
+        (df["runtime"] > 0)
+    ]
+
+    data = pd.DataFrame(0.0, index=[0], columns=features)
+
+    for col in ["budget", "popularity", "vote_average", "runtime", "year"]:
+        data[col] = df[col].median()
+
+    data["month"] = df["month"].mode()[0]
+    data["collection"] = df["collection"].mode()[0]
+    data["revenue"] = target
+
+    genre = df["genres"].dropna().mode()[0]
+
+    for g in ast.literal_eval(genre):
+        if "genre_" + g["name"] in features:
+            data["genre_" + g["name"]] = 1
+
+    language = df["original_language"].fillna("unknown").mode()[0]
+
+    if "lang_" + language in features:
+        data["lang_" + language] = 1
+
+    result = model.predict(data)[0]
+
+    print(f"목표 매출액 : {target:,.0f} 달러")
+    print(f"목표 매출액에 대응하는 예상 평가 수 : {result:,.0f}개")
